@@ -15,7 +15,14 @@ from .coherence import (
     velocity_consistency,
 )
 from .direction import cbdir, cbturn, cbvcoh, cto
-from .groundtruth import gamma_corr, lineage_fate, phase_dir, rate_err, truth_cos
+from .groundtruth import (
+    gamma_corr,
+    lineage_fate,
+    phase_dir,
+    phase_turn,
+    rate_err,
+    truth_cos,
+)
 from .negative import ees, sts, sts_abs
 from .temporal import phase_corr, tsc
 
@@ -38,6 +45,7 @@ DIRECTION = {
     "sts_abs": "higher",
     "ees": "higher",
     "phase_dir": "higher",
+    "phase_turn": "higher",
     "truth_cos": "higher",
     "gamma_corr": "higher",
     "lineage_fate": "higher",
@@ -57,6 +65,7 @@ __all__ = [
     "field_constancy",
     "tsc",
     "phase_corr",
+    "phase_turn",
     "sts",
     "sts_abs",
     "ees",

@@ -8,6 +8,8 @@ The metrics here use a signal the model never saw:
 
 - {func}`~veloeval.metrics.phase_dir` — FUCCI fluorescence, a protein-level,
   live-imageable readout of cell-cycle position
+- {func}`~veloeval.metrics.phase_turn` — the same phase, keeping only how the
+  velocity turns round the cycle
 - {func}`~veloeval.metrics.truth_cos` — metabolic labelling, a physical clock
   with real units
 - {func}`~veloeval.metrics.gamma_corr` — labelling-derived degradation rates,
@@ -29,11 +31,48 @@ incomparable number. **Read the `not_applicable` details, not just the values.**
    :toctree: generated
 
    veloeval.metrics.phase_dir
+   veloeval.metrics.phase_turn
    veloeval.metrics.truth_cos
    veloeval.metrics.gamma_corr
    veloeval.metrics.lineage_fate
    veloeval.metrics.rate_err
 ```
+
+```{rubric} Turning round the cycle
+```
+
+{func}`~veloeval.metrics.phase_dir` reads the velocity in an embedding, where a
+field with no local information can score well, as one does on
+{func}`~veloeval.metrics.cbdir`: the projection through the neighbour graph
+turns any velocity along the data. {func}`~veloeval.metrics.phase_turn` is
+{func}`~veloeval.metrics.cbturn` on the cycle. The FUCCI phase is cut into 8
+equal-width bins, each bin to the next is one edge — the last back to the
+first — and the score is how far the mean boundary velocity of each edge turns
+with the edge's direction in gene space, beyond the mean over edges. Every
+constant field scores 0 and a reversed one the negative.
+
+```python
+ve.prepare(adata, reference=ref)
+M.phase_turn(adata, ref, phase_key="fucci_phase")
+```
+
+On RPE1 FUCCI (dynamo's scEU-seq, 2793 cells) and U2OS FUCCI (RegVelo's
+processed file, 1146 cells), scvelo 0.3.4:
+
+| velocity | RPE1 `phase_dir` (UMAP) | RPE1 `phase_turn` | U2OS `phase_dir` (UMAP) | U2OS `phase_turn` |
+| --- | --- | --- | --- | --- |
+| scVelo dynamical | 0.314 | 0.161 | 0.414 | 0.151 |
+| scVelo deterministic | 0.503 | 0.016 | 0.448 | 0.129 |
+| constant, G1 to S/G2M | 0.347 | 0.000 | 0.329 | 0.000 |
+| shuffled across cells | −0.070 | 0.004 | −0.003 | 0.007 |
+| shuffled q97.5 (dynamical) | | 0.010 | | 0.015 |
+
+A constant field scores above scVelo's dynamical model on RPE1 in the UMAP, and
+random constant directions span −0.34 to 0.33 on U2OS; on `phase_turn` they
+all score 0. scVelo's deterministic model ranks first on RPE1 by `phase_dir`
+and barely turns. From 6 to 16 bins, equal-width or equal-count, the values
+move by about 0.03 and the order of methods holds. Read `phase_dir` in the
+UMAP next to a constant and a shuffled field.
 
 ```{rubric} The labelling reference
 ```

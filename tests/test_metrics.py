@@ -1908,6 +1908,57 @@ def test_cbturn_statuses(rng):
     assert M.cbturn(a, **TURN).status == "missing_input"
 
 
+def _ring_run(rng, n=400, g=30, noise=0.02):
+    """Cells round a circle in gene space, velocity its tangent, phase the angle."""
+    phase = rng.uniform(0, 1, n)
+    d1, d2 = np.linalg.qr(rng.normal(size=(g, 2)))[0].T
+    a = 2 * np.pi * phase
+    X = np.outer(np.cos(a), d1) + np.outer(np.sin(a), d2) + 3.0
+    X = (X + noise * rng.normal(size=X.shape)).astype(np.float32)
+    V = -np.outer(np.sin(a), d1) + np.outer(np.cos(a), d2)
+    run = _gene_run(X, V, np.zeros(n, int))
+    run.obs["fucci_phase"] = phase
+    ve.set_velocity_space(run, "gene")
+    return run, V
+
+
+def test_phase_turn_scores_turning_round_the_cycle_and_not_a_constant_field(rng):
+    a, V = _ring_run(rng)
+    r = M.phase_turn(a)
+    assert r.status == "ok" and r.value > 0.5
+    assert re.match(r"8 edges; global part -?[\d.]+; shuffled q97.5 ", r.detail)
+    assert r.value > float(r.detail.rsplit(" ", 1)[1])
+    assert sum(r.per_group.values()) == pytest.approx(r.value)
+    assert list(r.per_group)[-1] == "0.875-1 -> 0-0.125"
+
+    a.layers["velocity"] = -V
+    assert M.phase_turn(a, n_null=0).value == pytest.approx(-r.value)
+    for c in (V[0], rng.normal(size=V.shape[1])):
+        a.layers["velocity"] = np.tile(c, (a.n_obs, 1))
+        assert abs(M.phase_turn(a, n_null=0).value) < 1e-12
+    a.layers["velocity"] = V
+
+    radians = a.copy()
+    radians.obs["fucci_phase"] = radians.obs["fucci_phase"] * 2 * np.pi
+    assert M.phase_turn(radians, period=2 * np.pi, n_null=0).value == pytest.approx(
+        M.phase_turn(a, n_null=0).value
+    )
+    untimed = a.copy()
+    phase = untimed.obs["fucci_phase"].to_numpy().copy()
+    phase[:20] = np.nan
+    untimed.obs["fucci_phase"] = phase
+    assert M.phase_turn(untimed, n_null=0).status == "ok"
+
+
+def test_phase_turn_statuses(rng):
+    a, _ = _ring_run(rng)
+    r = M.phase_turn(a, phase_key="missing")
+    assert r.status == "not_applicable" and "missing" in r.detail
+    assert M.phase_turn(a, n_bins=2).status == "failed"
+    ve.set_velocity_space(a, "embedding")
+    assert M.phase_turn(a).status == "not_applicable"
+
+
 def test_pl_field_constancy_draws_r_and_the_wedges(rng):
     matplotlib = pytest.importorskip("matplotlib")
     matplotlib.use("Agg")

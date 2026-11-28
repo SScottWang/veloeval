@@ -52,6 +52,7 @@ r.status, r.value      # ("ok", 0.43)
 | | `phase_corr` | inferred time; FUCCI phase | higher |
 | negative control | `sts`, `sts_abs`, `ees` | velocity graph | higher |
 | ground truth | `phase_dir` | FUCCI phase | higher |
+| | `phase_turn` | FUCCI phase; gene or latent space | higher |
 | | `truth_cos`, `gamma_corr` | labelling reference | higher |
 | | `lineage_fate` | clonal barcodes; velocity graph | higher |
 | | `rate_err` | inferred period in hours; measured period | lower |

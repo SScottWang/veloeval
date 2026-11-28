@@ -66,6 +66,7 @@ r.per_cell  # array, nan where the cell could not be scored
 | | {func}`~veloeval.metrics.sts_abs` | velocity graph | higher |
 | | {func}`~veloeval.metrics.ees` | velocity graph | higher |
 | **ground truth** | {func}`~veloeval.metrics.phase_dir` | FUCCI phase | higher |
+| | {func}`~veloeval.metrics.phase_turn` | FUCCI phase; gene or latent space | higher |
 | | {func}`~veloeval.metrics.truth_cos` | labelling reference | higher |
 | | {func}`~veloeval.metrics.gamma_corr` | labelling reference, per-gene rate | higher |
 | | {func}`~veloeval.metrics.lineage_fate` | clonal barcodes; velocity graph | higher |

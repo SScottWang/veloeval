@@ -6,6 +6,7 @@ read off the transcriptome, so a systematic error shared by the field is
 invisible to them.  The metrics here use a signal the model never saw:
 
 ``phase_dir``     FUCCI fluorescence -- a protein-level, live-imageable readout
+``phase_turn``    the same, turning: what the velocity adds over one direction
 ``truth_cos``     metabolic labelling -- a physical clock with real units
 ``gamma_corr``    labelling-derived degradation rates, per gene
 ``lineage_fate``  clonal barcodes -- where a progenitor's sisters ended up
@@ -34,8 +35,11 @@ from ..access import (
 )
 from ..result import MetricResult, MissingInput, NotApplicable, metric
 from ._markov import absorption, velocity_transitions
+from .direction import _edge_turning, _turning_result
 
-__all__ = ["phase_dir", "truth_cos", "gamma_corr", "lineage_fate", "rate_err"]
+__all__ = [
+    "phase_dir", "phase_turn", "truth_cos", "gamma_corr", "lineage_fate", "rate_err",
+]
 
 
 @metric
@@ -125,6 +129,12 @@ def phase_dir(
     default keeps every cell.  Cosines shrink as dimensions are added, so
     compare values only within one *basis* and *n_dims*.
 
+    In the UMAP the projection through the neighbour graph turns any velocity
+    along the data, so a constant field can score well: 0.35 on RPE1, above
+    scVelo's dynamical model.  Read the value next to a constant and a
+    shuffled field, or use :func:`phase_turn`, which scores every constant
+    field 0.
+
     Examples
     --------
     .. code-block:: python
@@ -196,6 +206,105 @@ def phase_dir(
         per_cell=per_cell,
         per_group=per_group,
     )
+
+
+@metric
+def phase_turn(
+    adata,
+    reference=None,
+    *,
+    phase_key: str = "fucci_phase",
+    period: float = 1.0,
+    n_bins: int = 8,
+    xkey: str = "Ms",
+    vkey: str = "velocity",
+    n_null: int = 1000,
+    seed: int = 0,
+):
+    r"""PhaseTurn: does the velocity turn with the cell cycle?
+
+    :func:`~veloeval.metrics.cbturn` on the cycle.  The FUCCI phase is cut
+    into *n_bins* equal-width bins, and each bin to the next -- the last back
+    to the first -- is one edge, so the edges close into a ring.  Per edge,
+    the mean unit velocity :math:`\bar u_e` of the bin's cells with a kNN
+    neighbour in the next bin is set against the unit direction
+    :math:`\hat d_e` from the bin's mean ``layers[xkey]`` to the next's:
+
+    .. math::
+
+        \mathrm{PhaseTurn} = \frac{\sum_e \langle \bar u_e - \bar{\bar u},
+        \hat d_e - \bar d \rangle}{\sum_e \lVert \hat d_e - \bar d \rVert^2}
+
+    Every constant field scores 0, a reversed field the negative.  Higher is
+    better; not bounded by 1, so compare methods within a dataset.
+
+    Parameters
+    ----------
+    adata : anndata.AnnData
+        Velocity in gene or latent space, ``obs[phase_key]`` and the shared
+        kNN.
+    reference : anndata.AnnData, optional
+        Where ``layers[xkey]`` is read, as for :func:`cbturn`.
+    phase_key : str, default: "fucci_phase"
+        Column holding the FUCCI position within one cycle.  Cells with
+        ``nan`` are in no bin.
+    period : float, default: 1.0
+        Period of the stored phase, as for :func:`phase_dir`.
+    n_bins : int, default: 8
+        Equal-width phase bins, each a fixed fraction of the cycle.
+    xkey : str, default: ``"Ms"``
+    vkey : str, default: ``"velocity"``
+    n_null : int, default: 1000
+        Shuffles of the velocities across cells for the null; ``0`` skips it.
+    seed : int, default: 0
+
+    Returns
+    -------
+    MetricResult
+        As for :func:`cbturn`: ``detail`` gives the number of edges, the
+        global part and the shuffled 97.5% quantile; ``per_group`` holds each
+        edge's term, adding up to the value.  ``not_applicable`` without
+        ``obs[phase_key]``, in embedding or scalar space, with fewer than two
+        edges or when their directions are nearly parallel.
+
+    Notes
+    -----
+    :func:`phase_dir` reads the velocity in an embedding, where a field with
+    no local information can score well: on RPE1 (dynamo's scEU-seq) a
+    constant gene-space field scores 0.35 in the UMAP, above scVelo's
+    dynamical model (0.31), and on U2OS FUCCI random constant fields span
+    -0.34 to 0.33.  Here every constant field scores 0 and shuffled
+    velocities stay under the null; scVelo's dynamical model scores 0.16 on
+    RPE1 and 0.15 on U2OS, and its deterministic model 0.016 on RPE1, where
+    :func:`phase_dir` ranks it first.  From 6 to 16 bins, equal-width or
+    equal-count, the values move by about 0.03 and the order does not change.
+
+    Examples
+    --------
+    .. code-block:: python
+
+        import veloeval as ve
+        from veloeval import metrics as M
+
+        ve.prepare(adata, reference=ref)
+        res = M.phase_turn(adata, ref, phase_key="fucci_phase")
+        res.value, res.detail
+    """
+    if phase_key not in adata.obs:
+        raise NotApplicable(f"dataset has no cell-cycle phase obs['{phase_key}']")
+    if n_bins < 3:
+        raise ValueError(f"n_bins must be at least 3 to close a ring, got {n_bins}")
+    frac = np.mod(np.asarray(adata.obs[phase_key].values, dtype=np.float64) / period, 1.0)
+    cuts = np.linspace(0, 1, n_bins + 1)
+    names = [f"{cuts[b]:.3g}-{cuts[b + 1]:.3g}" for b in range(n_bins)]
+    timed = np.isfinite(frac)
+    labels = np.full(adata.n_obs, "", dtype=object)
+    which = np.minimum((frac[timed] * n_bins).astype(int), n_bins - 1)
+    labels[timed] = np.array(names, dtype=object)[which]
+    edges = [[names[b], names[(b + 1) % n_bins]] for b in range(n_bins)]
+    turning = _edge_turning(adata, reference, phase_key, edges, xkey, vkey,
+                            labels=labels)
+    return _turning_result("phase_turn", *turning, n_null=n_null, seed=seed)
 
 
 @metric

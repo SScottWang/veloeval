@@ -461,16 +461,19 @@ def cbturn(
         res = M.cbturn(adata, ref, label_key="clusters", cluster_edges=edges)
         res.value, res.detail
     """
-    names, U, cells, D = _edge_turning(
-        adata, reference, label_key, cluster_edges, xkey, vkey
-    )
+    turning = _edge_turning(adata, reference, label_key, cluster_edges, xkey, vkey)
+    return _turning_result("cbturn", *turning, n_null=n_null, seed=seed)
+
+
+def _turning_result(name, names, U, cells, D, *, n_null, seed):
+    """Score what :func:`_edge_turning` returns: the turning slope over edges."""
     Dc = D - D.mean(axis=0)
     denom = float((Dc * Dc).sum())
     B = _edge_means(U, cells)
     terms = ((B - B.mean(axis=0)) * Dc).sum(axis=1) / denom
     value = float(terms.sum())
     if not np.isfinite(value):
-        raise ValueError(f"CBTurn is {value}; check labels and edges")
+        raise ValueError(f"{name} is {value}; check labels and edges")
     detail = f"{len(names)} edges; global part {B.mean(axis=0) @ D.mean(axis=0):.3f}"
     if n_null > 0:
         rng = np.random.default_rng(seed)
@@ -481,18 +484,21 @@ def cbturn(
             null.append(((Bp - Bp.mean(axis=0)) * Dc).sum() / denom)
         detail += f"; shuffled q97.5 {np.quantile(null, 0.975):.6g}"
     return MetricResult(
-        name="cbturn",
+        name=name,
         value=value,
         detail=detail,
         per_group=dict(zip(names, terms.tolist())),
     )
 
 
-def _edge_turning(adata, reference, label_key, cluster_edges, xkey, vkey):
+def _edge_turning(
+    adata, reference, label_key, cluster_edges, xkey, vkey, labels=None
+):
     """What :func:`cbturn` scores: per edge, its boundary cells and direction.
 
     Returns the edge names, the unit velocities, each edge's boundary cells and
-    the unit edge directions, one row per edge.
+    the unit edge directions, one row per edge.  *labels*, one per cell, stand
+    in for ``obs[label_key]``.
     """
     space = velocity_space(adata)
     if space not in ("gene", "latent"):
@@ -500,7 +506,8 @@ def _edge_turning(adata, reference, label_key, cluster_edges, xkey, vkey):
             f"velocity is in {space!r} space; projected velocity turns with the "
             "neighbour graph, so turning is read in gene or latent space only"
         )
-    labels = get_labels(adata, label_key)
+    if labels is None:
+        labels = get_labels(adata, label_key)
     indices = get_neighbor_indices(adata)
     V, X = _turning_inputs(adata, reference, xkey, vkey)
 
